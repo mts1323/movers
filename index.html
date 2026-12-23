@@ -872,16 +872,26 @@ const Sample = (() => {
   }
 
   // ---------- first run ----------
+  // Accepts the address with or without https://, stray spaces, or extra path on the end.
+  function address(text) {
+    const t = text.replace(/\s+/g, "").replace(/^(https?):\/*/i, (_, p) => p.toLowerCase() + "://");
+    try {
+      const u = new URL(/^https?:/.test(t) ? t : "https://" + t);
+      return !u.username && (u.hostname.includes(".") || u.hostname === "localhost") ? u.origin : null;
+    } catch { return null; }
+  }
   function setupScreen() {
     tabs.hidden = true;
-    const url = h("input", { type: "url", inputMode: "url", placeholder: "movers.yourname.workers.dev", value: conn?.url.replace("https://", "") || "", autocomplete: "off", autocapitalize: "none", spellcheck: false });
+    const url = h("input", { type: "text", name: "address", inputMode: "url", placeholder: "movers.yourname.workers.dev", value: conn?.url.replace("https://", "") || "", autocomplete: "off", autocapitalize: "none", spellcheck: false });
     const code = h("input", { type: "password", autocomplete: "current-password" });
     const msg = h("p", { role: "alert" }), btn = h("button", { className: "btn", type: "submit" }, "Connect");
-    const form = h("form", { onsubmit: async (ev) => {
+    const form = h("form", { noValidate: true, onsubmit: async (ev) => {
       ev.preventDefault();
-      const raw = url.value.trim().replace(/\/+$/, ""), old = conn;
-      if (!raw || !code.value) { msg.className = "err"; msg.textContent = "Enter both the address and the passcode."; return; }
-      conn = { url: /^https?:\/\//.test(raw) ? raw : "https://" + raw, passcode: code.value };
+      const old = conn, say = (t) => { msg.className = "err"; msg.textContent = t; };
+      if (!url.value.trim() || !code.value) return say("Enter both the address and the passcode.");
+      const base = address(url.value);
+      if (!base) return say("That doesn't look like a Cloudflare address. It should end in workers.dev.");
+      conn = { url: base, passcode: code.value };
       const wasDemo = demo; demo = false; btn.disabled = true; btn.textContent = "Connecting";
       try {
         const got = await api("/settings");
