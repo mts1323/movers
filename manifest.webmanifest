@@ -1,6 +1,6 @@
 {
-  "name": "Movers",
-  "short_name": "Movers",
+  "name": "Stocks",
+  "short_name": "Stocks",
   "description": "A private stock watchlist that puts unusual moves first.",
   "id": "./",
   "start_url": "./",
