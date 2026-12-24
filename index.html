@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Movers</title>
+<title>Stocks</title>
 <meta name="description" content="A private stock watchlist that puts unusual moves first.">
 <meta name="theme-color" content="#f1f4f8" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101a2a" media="(prefers-color-scheme: dark)">
@@ -104,7 +104,13 @@ h1{margin:10px 20px 20px;font-size:32px;line-height:1.08;font-weight:700;font-st
 .tools .add{width:auto}
 .order{list-style:none;margin:10px 0 0;padding:0}
 .order li{display:flex;align-items:center;justify-content:space-between;gap:12px;height:54px;border-bottom:1px solid var(--line);background:var(--sheet);user-select:none;-webkit-user-select:none}
-.order li span{min-width:0}
+.order li span{min-width:0;flex:1}
+.order .x{flex:none;width:48px;height:52px;display:grid;place-items:center;margin-left:-14px;margin-right:-6px;color:var(--quiet)}
+.order .x svg{width:20px;height:20px}
+.order .ask{background:var(--field);margin:0 -20px;padding:0 12px 0 20px;gap:6px}
+.order .ask b{flex:1;min-width:0}
+.order .ask button{min-height:44px;padding:0 14px;border-radius:10px;font-weight:650}
+.order .ask .yes{background:var(--down);color:#fff}
 .order b{display:block;font-weight:700;line-height:1.2}
 .order small{display:block;font-size:14px;color:var(--quiet);line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .order.moving li:not(.lift){transition:transform .14s}
@@ -409,7 +415,19 @@ const Data = (() => {
     }
     return { data, cache: next, asOf, closed: asOf > 0 && now - DELAY > close, today: t.date, problems };
   }
-  return { load, ny, view };
+  // Google's name for an exchange, from the way Tiingo writes it. Null if it isn't one we know.
+  function exchange(code) {
+    const c = String(code || "").toUpperCase();
+    if (/ARCA/.test(c)) return "NYSEARCA";
+    if (/BATS|BZX|CBOE/.test(c)) return "BATS";
+    if (/AMEX|AMERICAN|MKT$/.test(c) && !/^OTC/.test(c)) return "NYSEAMERICAN";
+    if (/^NMFQS/.test(c)) return "MUTF";
+    if (/^NASDAQ/.test(c)) return "NASDAQ";
+    if (/^NYSE$/.test(c)) return "NYSE";
+    if (/^(OTC|PINK)/.test(c)) return "OTCMKTS";
+    return null;
+  }
+  return { load, ny, view, isFund, exchange };
 })();
 </script>
 
@@ -492,7 +510,7 @@ const Sample = (() => {
     refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-.8 5"/><path d="M20 4v7h-7"/></svg>',
     gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg>',
     plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
-    order: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 20V5M4.5 8.5 8 5l3.5 3.5M16 4v15M12.5 15.5 16 19l3.5-3.5"/></svg>',
+    edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/><path d="M14.5 6.5l3 3"/></svg>',
     grip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 9h14M5 15h14"/></svg>',
     close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   };
@@ -568,6 +586,7 @@ const Sample = (() => {
       if (!demo) store.set("result", { asOf: result.asOf, closed: result.closed, today: result.today, live: Object.fromEntries(Object.entries(result.data).map(([s, d]) => [s, d.today])) });
     } catch (e) { problems = [e]; }
     loadedAt = Date.now(); busy = false; paint(); arrive = false;
+    findPlaces();
   }
 
   let saveTimer;
@@ -677,7 +696,7 @@ const Sample = (() => {
         const label = !l.items.length ? "Empty" : calm.length ? `${calm.length} not highlighted` : "All highlighted above";
         return `<section class="group"><h2>${esc(l.name)}<span>${result ? label : ""}</span></h2>${calm.length ? `<div class="cols" aria-hidden="true"><span></span><span>Price</span><span>${dayHead}</span><span>5D</span><span>1M</span><span>1Y</span><em>52-week low to high</em></div>` : ""}${calm.map((s) => quietRow(s, ev[s], st[s])).join("")}
           ${note(calm)}
-          <div class="tools"><button class="add" data-add="${esc(l.id)}">${ICON.plus}Add a ticker</button>${l.items.length > 1 ? `<button class="add" data-order="${esc(l.id)}">${ICON.order}Reorder</button>` : ""}</div></section>`;
+          <div class="tools"><button class="add" data-add="${esc(l.id)}">${ICON.plus}Add a ticker</button>${l.items.length ? `<button class="add" data-edit="${esc(l.id)}">${ICON.edit}Edit list</button>` : ""}</div></section>`;
       }).join("") + "</main>";
 
     tabs.hidden = false;
@@ -733,14 +752,40 @@ const Sample = (() => {
   const FLOOR = { title: "Minimum move", unit: "%", step: 0.1, min: 0, max: 100, help: "Never highlight a move smaller than this." };
   const toggle = (title, help, checked, onchange) => h("label", { className: "ctl" }, h("span", {}, h("strong", {}, title), h("small", {}, help)), h("input", { type: "checkbox", className: "switch", checked, onchange: (e) => onchange(e.target.checked) }));
 
-  // ---------- one stock ----------
-  function stockSheet(s) {
-    const on = settings.lists.filter((l) => l.items.includes(s));
-    open(s, nameOf(s) && h("p", {}, nameOf(s)), on.map((l) => h("button", { className: "btn plain", onclick: () => {
-      const i = l.items.indexOf(s); l.items.splice(i, 1); save(); sheet.close();
-      toast(`Removed ${s} from ${l.name}`, "Undo", () => { l.items.splice(i, 0, s); save(); });
-    } }, `Remove from ${l.name}`)));
+  // ---------- Google Finance ----------
+  // Google needs the exchange in the address. It's looked up once per stock and kept on this phone.
+  let places = store.get("exchanges", {});
+  const placeOf = (s) => (Data.isFund(s) ? "MUTF" : result?.data[s]?.src === "tiingo" ? "OTCMKTS" : places[s]);
+  const financeUrl = (s) => {
+    const ex = placeOf(s);
+    return ex ? `https://www.google.com/finance/quote/${encodeURIComponent(s)}:${ex}` : `https://www.google.com/search?q=${encodeURIComponent(s + " stock")}`;
+  };
+  async function findPlace(s) {
+    const m = await api(`/tiingo/meta/${encodeURIComponent(s)}`).catch((e) => { if (e.status === 404) return {}; throw e; });
+    places[s] = Data.exchange(m.exchangeCode) || "";   // "" means looked up, but not an exchange Google covers
+    store.set("exchanges", places);
   }
+  // A few each time the app loads, so Tiingo's hourly limit is never close.
+  let finding = false;
+  async function findPlaces() {
+    if (demo || finding) return;
+    finding = true;
+    const due = [...new Set(settings.lists.flatMap((l) => l.items))].filter((s) => placeOf(s) === undefined && result?.data[s]?.closes.length).slice(0, 15);
+    try { for (const s of due) if (placeOf(s) === undefined) await findPlace(s); } catch {}
+    finding = false;
+  }
+  async function openStock(s) {
+    if (demo) return toast("These are sample prices, so there's no page to open.");
+    if (placeOf(s) === undefined) {
+      toast(`Opening ${s}`);
+      await Promise.race([findPlace(s).catch(() => {}), new Promise((ok) => setTimeout(ok, 3000))]);
+      toastEl.hidden = true;
+    }
+    const url = financeUrl(s);
+    if (!open_(url)) toast(`${s} is ready to open`, "Open", () => open_(url));
+  }
+  // Without "noopener" in the options the browser says whether the page really opened.
+  function open_(url) { const w = window.open(url, "_blank"); if (w) w.opener = null; return Boolean(w); }
 
   // ---------- add tickers ----------
   const tidy = (t) => { const s = t.toUpperCase().replace(/[-/]/g, "."); return { BRKB: "BRK.B", BRKA: "BRK.A" }[s] || s; };
@@ -765,9 +810,10 @@ const Sample = (() => {
     input.focus();
   }
 
-  // ---------- reorder a list ----------
-  function orderSheet(id) {
+  // ---------- edit a list: move and remove ----------
+  function editSheet(id) {
     const l = settings.lists.find((x) => x.id === id), ROW = 54;
+    let settle = () => {};
     const ul = h("ul", { className: "order" }), said = h("p", { className: "sr", role: "status" });
     const commit = (from, to) => {
       if (from === to) return;
@@ -777,7 +823,21 @@ const Sample = (() => {
     };
     const line = (s) => {
       const grip = h("button", { type: "button", className: "grip", "aria-label": `Move ${s}. Drag, or use the up and down arrow keys.` }, icon("grip"));
-      const li = h("li", {}, h("span", {}, h("b", {}, s), h("small", {}, nameOf(s))), grip);
+      const x = h("button", { type: "button", className: "x", "aria-label": `Remove ${s}` }, icon("close"));
+      const show = [x, h("span", {}, h("b", {}, s), h("small", {}, nameOf(s))), grip], li = h("li", {}, ...show);
+      const calm = () => { li.classList.remove("ask"); li.replaceChildren(...show); };
+      x.addEventListener("click", () => {
+        settle();                                   // only one question at a time
+        const keep = h("button", { type: "button", onclick: () => { settle(); x.focus(); } }, "Keep");
+        const yes = h("button", { type: "button", className: "yes", onclick: () => {
+          const at = [...ul.children].indexOf(li), near = li.nextElementSibling || li.previousElementSibling;
+          l.items.splice(at, 1); li.remove(); settle = () => {}; save();
+          said.textContent = `Removed ${s} from ${l.name}`;
+          if (near) near.querySelector(".x").focus(); else ul.replaceWith(h("p", { className: "big" }, "This list is empty."));
+        } }, "Remove");
+        li.classList.add("ask"); li.replaceChildren(h("b", {}, `Remove ${s}?`), keep, yes); keep.focus();
+        settle = () => { calm(); settle = () => {}; };
+      });
       grip.addEventListener("keydown", (e) => {
         const step = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (!step) return;
         e.preventDefault();
@@ -786,6 +846,7 @@ const Sample = (() => {
       });
       grip.addEventListener("pointerdown", (e) => {
         if (e.button) return;
+        settle();
         e.preventDefault(); grip.setPointerCapture(e.pointerId);
         const all = [...ul.children], from = all.indexOf(li), y0 = e.clientY, top0 = sheet.scrollTop;
         let y = y0, to = from, frame;
@@ -813,7 +874,7 @@ const Sample = (() => {
       return li;
     };
     ul.append(...l.items.map(line));
-    open("Reorder " + l.name, h("p", {}, "Drag a stock by its handle. Movers still jump to the top while they're moving."), ul, said, h("button", { className: "btn", onclick: () => sheet.close() }, "Done"));
+    open("Edit " + l.name, h("p", {}, "Drag a handle to move a stock. Tap the X to remove it."), ul, said, h("button", { className: "btn", onclick: () => sheet.close() }, "Done"));
   }
 
   // ---------- settings ----------
@@ -911,9 +972,9 @@ const Sample = (() => {
   // ---------- taps ----------
   document.addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
-    if (b.dataset.stock) stockSheet(b.dataset.stock);
+    if (b.dataset.stock) openStock(b.dataset.stock);
     else if (b.dataset.add) addSheet(b.dataset.add);
-    else if (b.dataset.order) orderSheet(b.dataset.order);
+    else if (b.dataset.edit) editSheet(b.dataset.edit);
     else if (b.dataset.view) { view = b.dataset.view; store.set("view", view); paint(); scrollTo(0, 0); }
     else if (b.dataset.act === "refresh") refresh(true);
     else if (b.dataset.act === "settings") settingsSheet();
