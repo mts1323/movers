@@ -102,6 +102,9 @@ h1{margin:10px 20px 20px;font-size:32px;line-height:1.08;font-weight:700;font-st
 .add svg{width:20px;height:20px}
 .tools{display:flex;justify-content:space-between}
 .tools .add{width:auto}
+.ctl select{font:inherit;color:inherit;background:var(--field);border:0;border-radius:10px;min-height:48px;padding:0 12px;max-width:60%}
+.ctl select option{background:var(--sheet);color:var(--ink)}
+.try{min-height:48px;font-weight:700;text-decoration:underline;text-underline-offset:3px}
 .order{list-style:none;margin:10px 0 0;padding:0}
 .order li{display:flex;align-items:center;justify-content:space-between;gap:12px;height:54px;border-bottom:1px solid var(--line);background:var(--sheet);user-select:none;-webkit-user-select:none}
 .order li span{min-width:0;flex:1}
@@ -755,7 +758,18 @@ const Sample = (() => {
   // ---------- Google Finance ----------
   // Google needs the exchange in the address. It's looked up once per stock and kept on this phone.
   let places = store.get("exchanges", {});
-  const placeOf = (s) => (Data.isFund(s) ? "MUTF" : result?.data[s]?.src === "tiingo" ? "OTCMKTS" : places[s]);
+  const PLACES = [["NASDAQ", "Nasdaq"], ["NYSE", "NYSE"], ["NYSEARCA", "NYSE Arca"], ["NYSEAMERICAN", "NYSE American"], ["BATS", "Cboe"], ["OTCMKTS", "Over the counter"], ["MUTF", "Mutual fund"]];
+  // A choice made by hand wins. Undefined means it still has to be looked up.
+  function placeOf(s) {
+    const own = settings.stocks[s]?.ex, found = places[s];
+    if (own) return own;
+    if (Data.isFund(s)) return "MUTF";
+    const etf = /\b(ETF|ETN)s?\b/i.test(nameOf(s));
+    if (!etf && result?.data[s]?.src === "tiingo") return "OTCMKTS";
+    // ETFs don't trade on the main NYSE, so "NYSE" or no answer for one means NYSE Arca.
+    if (etf && found !== undefined && ["", "NYSE", "OTCMKTS"].includes(found)) return "NYSEARCA";
+    return found;
+  }
   const financeUrl = (s) => {
     const ex = placeOf(s);
     return ex ? `https://www.google.com/finance/quote/${encodeURIComponent(s)}:${ex}` : `https://www.google.com/search?q=${encodeURIComponent(s + " stock")}`;
@@ -783,6 +797,19 @@ const Sample = (() => {
     }
     const url = financeUrl(s);
     if (!open_(url)) toast(`${s} is ready to open`, "Open", () => open_(url));
+  }
+  function pagesSheet() {
+    const syms = [...new Set(settings.lists.flatMap((l) => l.items))].sort();
+    open("Google Finance pages", h("p", {}, "If a stock opens the wrong page, choose its exchange here. Tap the ticker to try it."),
+      syms.map((s) => {
+        const now = placeOf(s) || "", pick = h("select", { "aria-label": `Exchange for ${s}`, onchange: () => {
+          const st = (settings.stocks[s] ??= {});
+          if (pick.value) st.ex = pick.value; else delete st.ex;
+          save();
+        } }, h("option", { value: "" }, "Automatic"), PLACES.map(([v, name]) => h("option", { value: v }, name)));
+        pick.value = settings.stocks[s]?.ex || now;
+        return h("div", { className: "ctl" }, h("button", { className: "try", onclick: () => openStock(s) }, s), pick);
+      }));
   }
   // Without "noopener" in the options the browser says whether the page really opened.
   function open_(url) { const w = window.open(url, "_blank"); if (w) w.opener = null; return Boolean(w); }
@@ -906,7 +933,9 @@ const Sample = (() => {
       stepper({ ...FLOOR, get: () => settings.minMove, set: put(settings, "minMove") }),
       ...blocks.flat(),
       h("button", { className: "btn plain", onclick: () => { settings.lists.push({ id: "l" + Date.now().toString(36), name: "New list", items: [] }); save(); settingsSheet(); sheet.scrollTop = sheet.scrollHeight; } }, "Add a list"),
-      !demo && [h("h3", {}, "Connection"),
+      !demo && [h("h3", {}, "Google Finance"),
+        h("button", { className: "btn plain", onclick: pagesSheet }, "Fix a page that won't open"),
+        h("h3", {}, "Connection"),
         h("p", {}, cloud ? "Your lists and levels are saved in your Cloudflare account." : "Changes are saved on this phone only. Connect the STORE storage in Cloudflare to keep them safe."),
         h("button", { className: "btn plain", onclick: checkSheet }, "Check every ticker"),
         h("button", { className: "btn link", onclick: () => { sheet.close(); setupScreen(); } }, "Change address or passcode")]);
